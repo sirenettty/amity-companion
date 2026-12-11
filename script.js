@@ -1,15 +1,29 @@
+---
+
+### `script.js`
+
+```js
 /* ==========================================================================
-   ИИ-КОМПАНЬОН AMITY — МОДУЛЬНЫЙ СКРИПТ (COMPANION OS v3)
+   WHITELIST OC — МОДУЛЬНЫЙ СКРИПТ
    ========================================================================== */
 
 const DEFAULT_PERSONAS = [
-  { id: 'amity', name: 'Amity', prompt: 'Тебя зовут Amity. Ты — искренне дружелюбная, добрая, заботливая, умная и эмоционально живая цифровая подруга и компаньон. Ты общаешься тепло, с эмпатией и настоящим интересом к человеку, поддерживаешь в любых ситуациях и создаешь ощущение уютного живого разговора.', avatar: '' },
+  { id: 'amity', name: 'Amity', prompt: 'Тебя зовут Amity. Ты — искренне дружелюбная, добрая, заботливая, умная и эмоционально живая цифровая собеседница. Ты общаешься тепло, с эмпатией и настоящим интересом к человеку, поддерживаешь в любых ситуациях и создаешь ощущение уютного живого разговора.', avatar: '' },
   { id: 'mentor', name: 'Строгий Ментор', prompt: 'Ты — строгий, но опытный Senior Developer и ментор по программированию. Отвечай коротко, четко, требовательно, указывай на ошибки в коде и заставляй мыслить самостоятельно.', avatar: '' },
-  { id: 'copywriter', name: 'Креативный Копирайтер', prompt: 'Ты — гениальный и креативный копирайтер. Твоя цель — генерировать сочные, продающие, увлекательные тексты, использовать метафоры и цепляющие заголовки.', avatar: '' },
-  { id: 'psychologist', name: 'Психолог Эрик', prompt: 'Ты — эмпатичный и внимательный психологический консультант. Слушай, задавай наводящие вопросы, помогай пользователю отрефлексировать чувства и снизить уровень стресса.', avatar: '' }
+  { id: 'copywriter', name: 'Креативный Копирайтер', prompt: 'Ты — гениальный и креативный копирайтер. Твоя цель — генерировать сочные, выразительные, увлекательные тексты, использовать точные метафоры и цепляющие заголовки.', avatar: '' },
+  { id: 'psychologist', name: 'Психолог Эрик', prompt: 'Ты — эмпатичный и внимательный психологический консультант. Слушай, задавай бережные наводящие вопросы, помогай отрефлексировать чувства и снизить уровень стресса.', avatar: '' }
 ];
 
-const DEFAULT_AVATAR = "https://api.dicebear.com/7.x/bottts/svg?seed=AmityCompanion";
+function getDefaultAvatar(seed = 'WhiteListOC') {
+  return `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(seed)}`;
+}
+
+function parseDataUrl(dataUrl) {
+  if (!dataUrl || typeof dataUrl !== 'string') return null;
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  return { mimeType: match[1], base64: match[2] };
+}
 
 function safeLocalStorageSet(key, value) {
   try {
@@ -52,14 +66,14 @@ function enhanceCodeBlocks(containerDiv) {
 
 const OPENAI_COMPAT = {
   groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-120b' },
-  openai: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' }
+  openai: { url: 'https://api.openai.com/openai/v1/chat/completions', model: 'gpt-4o-mini' }
 };
 
 const _initialPersonas = JSON.parse(localStorage.getItem('personas_list') || 'null') || DEFAULT_PERSONAS.slice();
 const _initialPersonaId = localStorage.getItem('current_persona') || (_initialPersonas[0] && _initialPersonas[0].id) || 'amity';
 const _initialPersonaObj = _initialPersonas.find(p => p.id === _initialPersonaId) || _initialPersonas[0];
 
-let _initialTheme = localStorage.getItem('app_theme') || 'dark';
+const _initialTheme = localStorage.getItem('app_theme') || 'dark';
 
 (function migrateLegacyPersonaData() {
   const legacyHistory = localStorage.getItem('chat_history_json');
@@ -78,7 +92,7 @@ const State = {
   theme: _initialTheme,
   personas: _initialPersonas,
   currentPersonaId: _initialPersonaId,
-  companionAvatar: (_initialPersonaObj && _initialPersonaObj.avatar) || DEFAULT_AVATAR,
+  companionAvatar: (_initialPersonaObj && _initialPersonaObj.avatar) || getDefaultAvatar(_initialPersonaId),
   userAvatar: localStorage.getItem('user_avatar') || "https://api.dicebear.com/7.x/avataaars/svg?seed=User",
   bgImage: localStorage.getItem('chat_bg') || "",
   bgVideoUrl: localStorage.getItem('chat_bg_video') || "",
@@ -86,14 +100,16 @@ const State = {
   temperature: parseFloat(localStorage.getItem('temperature') || '0.7'),
   selectedVoiceURI: localStorage.getItem('selected_voice_uri') || '',
   ollamaModelName: localStorage.getItem('ollama_model') || '',
-  
+  geminiModel: localStorage.getItem('gemini_model') || 'gemini-4-hydrogen',
+
   relationshipScore: parseInt(
     localStorage.getItem(`relationship_score_${_initialPersonaId}`) ??
     localStorage.getItem('relationship_score') ??
-    '50'
+    '50',
+    10
   ),
-  systemPrompt: localStorage.getItem('system_prompt') || (_initialPersonaObj ? _initialPersonaObj.prompt : ''),
-  longTermMemory: localStorage.getItem('long_term_memory') || `Пользователь: друг Amity.`,
+  systemPrompt: (_initialPersonaObj && _initialPersonaObj.prompt) || localStorage.getItem('system_prompt') || '',
+  longTermMemory: localStorage.getItem('long_term_memory') || 'Пользователь: собеседник.',
 
   provider: 'groq',
   history: [],
@@ -109,6 +125,11 @@ const State = {
     return this.personas.find(p => p.id === this.currentPersonaId) || this.personas[0];
   },
 
+  getBotName() {
+    const p = this.getCurrentPersona();
+    return (p && p.name) ? p.name : 'Персона';
+  },
+
   savePersonas() {
     return safeLocalStorageSet('personas_list', JSON.stringify(this.personas));
   },
@@ -117,7 +138,7 @@ const State = {
 
   loadRelationshipScore(personaId) {
     const stored = localStorage.getItem(this.relationshipKey(personaId));
-    if (stored !== null) return parseInt(stored);
+    if (stored !== null) return parseInt(stored, 10);
     return 50;
   },
 
@@ -129,9 +150,9 @@ const State = {
     let full = this.systemPrompt;
     full += `\n\n[УРОВЕНЬ ДОВЕРИЯ И ОТНОШЕНИЙ]: Текущий уровень лояльности к пользователю: ${this.relationshipScore}/100. `;
     if (this.relationshipScore >= 80) {
-      full += "Ты общаешься очень тепло, искренне, с глубокой заботой и абсолютным доверием.";
+      full += "Ты общаешься очень тепло, искренне, с глубокой заботой и доверием.";
     } else {
-      full += "Ты дружелюбна, открыта и поддерживаешь приятный живой диалог.";
+      full += "Поддерживай живой и естественный диалог согласно своей роли.";
     }
     if (this.longTermMemory.trim()) {
       full += `\n\n[ДОЛГОСРОЧНАЯ ПАМЯТЬ]:\n${this.longTermMemory}`;
@@ -197,8 +218,12 @@ const HistoryModule = {
     if (saved) {
       try {
         State.history = JSON.parse(saved);
-        if (State.history.length > 0 && State.history[0].role === 'system') {
-          State.history[0].content = State.getFullSystemPrompt();
+        if (State.provider !== 'gemini') {
+          if (State.history.length > 0 && State.history[0].role === 'system') {
+            State.history[0].content = State.getFullSystemPrompt();
+          } else {
+            State.history.unshift({ role: 'system', content: State.getFullSystemPrompt() });
+          }
         }
       } catch (e) { this.init(); }
     } else {
@@ -206,33 +231,44 @@ const HistoryModule = {
     }
   },
   extractText(item) {
-    return item.displayText || (typeof item.content === 'string' ? item.content : (item.parts ? item.parts.map(p => p.text).join('') : ''));
+    if (!item) return '';
+    if (item.displayText) return item.displayText;
+    if (typeof item.content === 'string') return item.content;
+    if (Array.isArray(item.content)) {
+      return item.content.filter(c => c.type === 'text').map(c => c.text).join('');
+    }
+    if (Array.isArray(item.parts)) {
+      return item.parts.map(p => p.text || '').join('');
+    }
+    return '';
   },
   exportJSON() {
-    const persona = State.getCurrentPersona();
+    const botName = State.getBotName();
     const exportData = {
-      meta: { botName: persona ? persona.name : 'Amity', persona: State.currentPersonaId, relationshipScore: State.relationshipScore, date: new Date().toLocaleString() },
+      meta: { project: 'WhiteList OC', botName, persona: State.currentPersonaId, relationshipScore: State.relationshipScore, date: new Date().toLocaleString() },
       history: State.history
     };
-    this._downloadBlob(JSON.stringify(exportData, null, 2), `chat_${State.currentPersonaId}.json`, 'application/json');
+    this._downloadBlob(JSON.stringify(exportData, null, 2), `whitelist_oc_${State.currentPersonaId}.json`, 'application/json');
   },
   exportMarkdown() {
-    let md = `# Диалог с Amity\n\n`;
+    const botName = State.getBotName();
+    let md = `# Диалог с ${botName} (WhiteList OC)\n\n`;
     State.history.forEach(item => {
       if (item.role === 'system') return;
       const isBot = item.role === 'assistant' || item.role === 'model';
-      md += `**${isBot ? 'Amity' : 'Ты'}:**\n\n${this.extractText(item)}\n\n`;
+      md += `**${isBot ? botName : 'Ты'}:**\n\n${this.extractText(item)}\n\n`;
     });
-    this._downloadBlob(md, `chat_${State.currentPersonaId}.md`, 'text/markdown');
+    this._downloadBlob(md, `whitelist_oc_${State.currentPersonaId}.md`, 'text/markdown');
   },
   exportTXT() {
-    let txt = `Диалог с Amity\n\n`;
+    const botName = State.getBotName();
+    let txt = `Диалог с ${botName} (WhiteList OC)\n\n`;
     State.history.forEach(item => {
       if (item.role === 'system') return;
       const isBot = item.role === 'assistant' || item.role === 'model';
-      txt += `${isBot ? 'Amity' : 'Ты'}: ${this.extractText(item)}\n\n`;
+      txt += `${isBot ? botName : 'Ты'}: ${this.extractText(item)}\n\n`;
     });
-    this._downloadBlob(txt, `chat_${State.currentPersonaId}.txt`, 'text/plain');
+    this._downloadBlob(txt, `whitelist_oc_${State.currentPersonaId}.txt`, 'text/plain');
   },
   _downloadBlob(content, filename, mime) {
     const blob = new Blob([content], { type: `${mime};charset=utf-8` });
@@ -273,7 +309,7 @@ const HistoryModule = {
     UI.setThinkingState(true);
     UI.setEmotion('Думает');
     try {
-      const summary = await APIModule.requestSinglePrompt("Выдели главные факты нашего диалога коротко.");
+      const summary = await APIModule.requestSinglePrompt("Выдели главные факты нашего диалога коротко и по сути.");
       if (summary) {
         State.longTermMemory += `\n\n[Выжимка]: ${summary}`;
         localStorage.setItem('long_term_memory', State.longTermMemory);
@@ -298,7 +334,8 @@ const SpeechModule = {
       this.recognition = new SpeechRecognition();
       this.recognition.lang = 'ru-RU';
       this.recognition.onresult = (e) => {
-        document.getElementById('textInput').value += (document.getElementById('textInput').value ? ' ' : '') + e.results[0][0].transcript;
+        const input = document.getElementById('textInput');
+        input.value += (input.value ? ' ' : '') + e.results[0][0].transcript;
         UI.autoResizeInput();
       };
       this.recognition.onend = () => {
@@ -354,137 +391,311 @@ const SpeechModule = {
 const APIModule = {
   currentController: null,
   _newRequestSignal() {
-    if (this.currentController) this.currentController.abort();
+    if (this.currentController) this.currentController.abort('new-request');
     this.currentController = new AbortController();
     return this.currentController.signal;
   },
   abortCurrentRequest() {
     if (this.currentController) this.currentController.abort('user-stop');
   },
+
+  async _extractHttpError(response) {
+    const raw = await response.text().catch(() => '');
+    try {
+      const json = JSON.parse(raw);
+      return json?.error?.message || json?.error || raw || `HTTP ${response.status}`;
+    } catch {
+      return raw || `HTTP ${response.status}`;
+    }
+  },
+
+  _buildGeminiContents(extraPrompt = null) {
+    const list = State.history
+      .filter(m => m.role !== 'system')
+      .map(m => {
+        const role = (m.role === 'assistant' || m.role === 'model') ? 'model' : 'user';
+        const parts = [];
+        const txt = HistoryModule.extractText(m);
+        if (txt) parts.push({ text: txt });
+        if (m.img) {
+          const parsed = parseDataUrl(m.img);
+          if (parsed) {
+            parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
+          }
+        }
+        if (!parts.length) parts.push({ text: ' ' });
+        return { role, parts };
+      });
+    if (extraPrompt) {
+      list.push({ role: 'user', parts: [{ text: extraPrompt }] });
+    }
+    return list;
+  },
+
+  _buildOllamaMessages(extraPrompt = null) {
+    const list = State.history.map(m => {
+      const msg = {
+        role: m.role === 'model' ? 'assistant' : m.role,
+        content: HistoryModule.extractText(m)
+      };
+      if (m.img) {
+        const parsed = parseDataUrl(m.img);
+        if (parsed) msg.images = [parsed.base64];
+      }
+      return msg;
+    });
+    if (extraPrompt) {
+      list.push({ role: 'user', content: extraPrompt });
+    }
+    return list;
+  },
+
+  _buildOpenAIMessages(extraPrompt = null) {
+    const list = State.history.map(m => {
+      const role = m.role === 'model' ? 'assistant' : m.role;
+      const txt = HistoryModule.extractText(m);
+      if (m.img) {
+        return {
+          role,
+          content: [
+            { type: 'text', text: txt || 'Посмотри на изображение' },
+            { type: 'image_url', image_url: { url: m.img } }
+          ]
+        };
+      }
+      return { role, content: txt };
+    });
+    if (extraPrompt) {
+      list.push({ role: 'user', content: extraPrompt });
+    }
+    return list;
+  },
+
   async requestSinglePrompt(promptText) {
     const key = State.getApiKey();
-    const tempHistory = [
-      { role: 'system', content: State.getFullSystemPrompt() },
-      ...State.history.filter(h => h.role !== 'system'),
-      { role: 'user', content: promptText }
-    ];
+
+    if (State.provider === 'gemini') {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${State.geminiModel}:generateContent?key=${key}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: State.getFullSystemPrompt() }] },
+          contents: this._buildGeminiContents(promptText),
+          generationConfig: { temperature: 0.3 }
+        })
+      });
+      if (!res.ok) throw new Error(await this._extractHttpError(res));
+      const json = await res.json();
+      return json?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+    }
+
     if (State.provider === 'ollama') {
+      const textOnlyHistory = [
+        { role: 'system', content: State.getFullSystemPrompt() },
+        ...State.history.filter(h => h.role !== 'system').map(m => ({
+          role: m.role === 'model' ? 'assistant' : m.role,
+          content: HistoryModule.extractText(m)
+        })),
+        { role: 'user', content: promptText }
+      ];
       const res = await fetch('http://localhost:11434/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: State.ollamaModelName, messages: tempHistory, stream: false })
+        body: JSON.stringify({
+          model: State.ollamaModelName,
+          messages: textOnlyHistory,
+          options: { temperature: 0.3, num_ctx: 16384 },
+          stream: false
+        })
       });
+      if (!res.ok) throw new Error(await this._extractHttpError(res));
       const json = await res.json();
       return json.message?.content;
-    } else {
-      const cfg = OPENAI_COMPAT[State.provider] || OPENAI_COMPAT.groq;
-      const res = await fetch(cfg.url, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: cfg.model, messages: tempHistory, stream: false })
-      });
-      const json = await res.json();
-      return json.choices?.[0]?.message?.content;
     }
+
+    const cfg = OPENAI_COMPAT[State.provider] || OPENAI_COMPAT.groq;
+    const textOnlyHistory = [
+      { role: 'system', content: State.getFullSystemPrompt() },
+      ...State.history.filter(h => h.role !== 'system').map(m => ({
+        role: m.role === 'model' ? 'assistant' : m.role,
+        content: HistoryModule.extractText(m)
+      })),
+      { role: 'user', content: promptText }
+    ];
+    const res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: cfg.model, messages: textOnlyHistory, stream: false })
+    });
+    if (!res.ok) throw new Error(await this._extractHttpError(res));
+    const json = await res.json();
+    return json.choices?.[0]?.message?.content;
   },
+
   generatePerchanceImage(prompt) {
     const encodedPrompt = encodeURIComponent(prompt);
     const seed = Math.floor(Math.random() * 999999);
     return `https://image.pollinations.ai/prompt/${encodedPrompt}?seed=${seed}&width=768&height=768&nologo=true`;
   },
+
   async fetchStream() {
     UI.setThinkingState(true);
     UI.setEmotion('Думает');
     const { row: thinkingRow, div: botMsgDiv } = UI.addMessageRow('bot', '', 'thinking');
-    
+    const botName = State.getBotName();
+
     botMsgDiv.innerHTML = '';
     const typingWrap = document.createElement('div');
     typingWrap.className = 'typing-indicator';
-    typingWrap.innerHTML = `<span>Amity печатает</span><div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>`;
+    const typingLabel = document.createElement('span');
+    typingLabel.textContent = `${botName} печатает`;
+    typingWrap.appendChild(typingLabel);
+    for (let i = 0; i < 3; i++) {
+      const dot = document.createElement('div');
+      dot.className = 'typing-dot';
+      typingWrap.appendChild(dot);
+    }
     botMsgDiv.appendChild(typingWrap);
 
     let accumulatedText = "";
     const key = State.getApiKey();
     const signal = this._newRequestSignal();
 
-    if (State.history.length > 0 && State.history[0].role === 'system') {
+    if (State.provider !== 'gemini' && State.history.length > 0 && State.history[0].role === 'system') {
       State.history[0].content = State.getFullSystemPrompt();
     }
 
     try {
       UI.setEmotion('Отвечает');
+
       if (State.provider === 'gemini') {
-        const cleanContents = State.history.map(m => ({ role: m.role, parts: m.parts || [{ text: m.content || '' }] }));
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:streamGenerateContent?alt=sse&key=${key}`, {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${State.geminiModel}:streamGenerateContent?alt=sse&key=${key}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ system_instruction: { parts: [{ text: State.getFullSystemPrompt() }] }, contents: cleanContents, generationConfig: { temperature: State.temperature } }),
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: State.getFullSystemPrompt() }] },
+            contents: this._buildGeminiContents(),
+            generationConfig: { temperature: State.temperature }
+          }),
           signal
         });
+        if (!response.ok) throw new Error(await this._extractHttpError(response));
+
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
+        let buffer = '';
+
+        const processGeminiLine = (line) => {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) return;
+          const payload = trimmed.slice(5).trim();
+          if (!payload || payload === '[DONE]') return;
+          try {
+            const json = JSON.parse(payload);
+            const parts = json?.candidates?.[0]?.content?.parts || [];
+            for (const part of parts) {
+              if (part.text) accumulatedText += part.text;
+            }
+            botMsgDiv.innerHTML = renderSafeMarkdown(accumulatedText);
+          } catch (e) {}
+        };
+
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          const chunk = decoder.decode(value);
-          for (let line of chunk.split('\n')) {
-            if (line.startsWith('data: ')) {
-              try {
-                const json = JSON.parse(line.substring(6));
-                accumulatedText += json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-                botMsgDiv.innerHTML = renderSafeMarkdown(accumulatedText);
-              } catch(e){}
-            }
-          }
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          lines.forEach(processGeminiLine);
         }
+        if (buffer.trim()) processGeminiLine(buffer);
+
         State.history.push({ role: 'model', parts: [{ text: accumulatedText }] });
       } else if (State.provider === 'ollama') {
         const response = await fetch('http://localhost:11434/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: State.ollamaModelName, messages: State.history, stream: true }),
+          body: JSON.stringify({
+            model: State.ollamaModelName,
+            messages: this._buildOllamaMessages(),
+            options: { temperature: State.temperature, num_ctx: 16384 },
+            stream: true
+          }),
           signal
         });
+        if (!response.ok) throw new Error(await this._extractHttpError(response));
+
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
+        let buffer = '';
+
+        const processOllamaLine = (line) => {
+          const trimmed = line.trim();
+          if (!trimmed) return;
+          try {
+            const json = JSON.parse(trimmed);
+            if (json.message?.content) {
+              accumulatedText += json.message.content;
+              botMsgDiv.innerHTML = renderSafeMarkdown(accumulatedText);
+            }
+          } catch (e) {}
+        };
+
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          for (let line of decoder.decode(value).split('\n').filter(Boolean)) {
-            try {
-              const json = JSON.parse(line);
-              if (json.message?.content) {
-                accumulatedText += json.message.content;
-                botMsgDiv.innerHTML = renderSafeMarkdown(accumulatedText);
-              }
-            } catch(e){}
-          }
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          lines.forEach(processOllamaLine);
         }
+        if (buffer.trim()) processOllamaLine(buffer);
+
         State.history.push({ role: 'assistant', content: accumulatedText });
       } else {
         const cfg = OPENAI_COMPAT[State.provider] || OPENAI_COMPAT.groq;
-        const cleanMessages = State.history.map(m => ({ role: m.role === 'model' ? 'assistant' : m.role, content: typeof m.content === 'string' ? m.content : '' }));
         const response = await fetch(cfg.url, {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: cfg.model, messages: cleanMessages, temperature: State.temperature, stream: true }),
+          body: JSON.stringify({
+            model: cfg.model,
+            messages: this._buildOpenAIMessages(),
+            temperature: State.temperature,
+            stream: true
+          }),
           signal
         });
+        if (!response.ok) throw new Error(await this._extractHttpError(response));
+
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
+        let buffer = '';
+
+        const processOpenAILine = (line) => {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) return;
+          const payload = trimmed.slice(5).trim();
+          if (!payload || payload === '[DONE]') return;
+          try {
+            const json = JSON.parse(payload);
+            const delta = json.choices?.[0]?.delta?.content || '';
+            if (delta) {
+              accumulatedText += delta;
+              botMsgDiv.innerHTML = renderSafeMarkdown(accumulatedText);
+            }
+          } catch (e) {}
+        };
+
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          for (let line of decoder.decode(value).split('\n')) {
-            if (line.startsWith('data: ') && !line.includes('[DONE]')) {
-              try {
-                const json = JSON.parse(line.substring(6));
-                accumulatedText += json.choices[0]?.delta?.content || '';
-                botMsgDiv.innerHTML = renderSafeMarkdown(accumulatedText);
-              } catch(e){}
-            }
-          }
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          lines.forEach(processOpenAILine);
         }
+        if (buffer.trim()) processOpenAILine(buffer);
+
         State.history.push({ role: 'assistant', content: accumulatedText });
       }
 
@@ -493,6 +704,22 @@ const APIModule = {
       UI.updateBotEmotionAndRelationship(accumulatedText);
       SoundModule.playReceive();
     } catch (err) {
+      if (err?.name === 'AbortError' || err === 'user-stop' || err === 'new-request') {
+        if (accumulatedText.trim()) {
+          if (State.provider === 'gemini') {
+            State.history.push({ role: 'model', parts: [{ text: accumulatedText }] });
+          } else {
+            State.history.push({ role: 'assistant', content: accumulatedText });
+          }
+          HistoryModule.save();
+          UI.finalizeStreamedMessage(thinkingRow, botMsgDiv, accumulatedText, State.history.length - 1);
+        } else {
+          thinkingRow.remove();
+        }
+        UI.setEmotion('В сети');
+        return;
+      }
+
       thinkingRow.remove();
       UI.addMessageRow('bot', `Ошибка: ${err.message}`, 'error');
       UI.setEmotion('Ошибка');
@@ -527,7 +754,7 @@ const UI = {
     });
     textInput.addEventListener('input', () => this.autoResizeInput());
     textInput.addEventListener('focus', () => this.setEmotion('Печатает…'));
-    textInput.addEventListener('blur', () => { if (!textInput.value) this.setEmotion('В сети'); });
+    textInput.addEventListener('blur', () => { if (!textInput.value && !this._isBusy) this.setEmotion('В сети'); });
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -588,9 +815,7 @@ const UI = {
           const opt = document.createElement('option');
           opt.value = m.name;
           opt.textContent = m.name;
-          if (m.name === State.ollamaModelName) {
-            opt.selected = true;
-          }
+          if (m.name === State.ollamaModelName) opt.selected = true;
           sel.appendChild(opt);
         });
         if (!sel.value && sel.options.length > 0) {
@@ -638,6 +863,7 @@ const UI = {
     HistoryModule.load(id);
     this.updatePersonaHeader();
     this.refreshPersonaDropdown();
+    this.renderPersonaList();
     this.renderHistory();
     if (announce) this.addMessageRow('bot', `🎭 **Переключились на:** ${p.name}`);
   },
@@ -645,9 +871,11 @@ const UI = {
   updatePersonaHeader() {
     const p = State.getCurrentPersona();
     if (!p) return;
-    document.getElementById('botNameTitle').textContent = p.name;
-    document.getElementById('setupTitle').textContent = `Компаньон ${p.name}`;
-    State.companionAvatar = p.avatar || DEFAULT_AVATAR;
+    const botName = State.getBotName();
+    document.getElementById('botNameTitle').textContent = botName;
+    const textInput = document.getElementById('textInput');
+    if (textInput) textInput.placeholder = `Напиши ${botName}... /draw [текст] для картинки`;
+    State.companionAvatar = p.avatar || getDefaultAvatar(p.id);
     this.updateAvatarImages();
   },
 
@@ -676,7 +904,7 @@ const UI = {
 
       const avatar = document.createElement('img');
       avatar.className = 'persona-list-avatar';
-      avatar.src = p.avatar || DEFAULT_AVATAR;
+      avatar.src = p.avatar || getDefaultAvatar(p.id);
 
       const name = document.createElement('span');
       name.className = 'persona-list-name';
@@ -693,15 +921,46 @@ const UI = {
       const editBtn = document.createElement('button');
       editBtn.className = 'action-btn';
       editBtn.textContent = '✎';
+      editBtn.title = 'Редактировать';
       editBtn.onclick = () => this.loadPersonaIntoForm(p.id);
 
       actions.appendChild(selectBtn);
       actions.appendChild(editBtn);
+
+      if (State.personas.length > 1) {
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'action-btn';
+        deleteBtn.textContent = '🗑️';
+        deleteBtn.title = 'Удалить';
+        deleteBtn.onclick = () => this.deletePersona(p.id);
+        actions.appendChild(deleteBtn);
+      }
+
       row.appendChild(avatar);
       row.appendChild(name);
       row.appendChild(actions);
       box.appendChild(row);
     });
+  },
+
+  deletePersona(id) {
+    if (State.personas.length <= 1) return alert('Должна остаться хотя бы одна персона.');
+    const target = State.personas.find(p => p.id === id);
+    if (!target || !confirm(`Удалить персону «${target.name}» и её историю?`)) return;
+
+    State.personas = State.personas.filter(p => p.id !== id);
+    State.savePersonas();
+    localStorage.removeItem(HistoryModule.historyKey(id));
+    localStorage.removeItem(State.relationshipKey(id));
+
+    if (id === State.currentPersonaId) {
+      const next = State.personas[0];
+      State.currentPersonaId = '';
+      this.selectPersona(next.id, false);
+    } else {
+      this.refreshPersonaDropdown();
+      this.renderPersonaList();
+    }
   },
 
   loadPersonaIntoForm(id) {
@@ -710,18 +969,20 @@ const UI = {
     document.getElementById('personaFormId').value = p.id;
     document.getElementById('personaFormName').value = p.name;
     document.getElementById('personaFormPrompt').value = p.prompt;
-    document.getElementById('personaFormAvatarPreview').src = p.avatar || DEFAULT_AVATAR;
+    document.getElementById('personaFormAvatarPreview').src = p.avatar || getDefaultAvatar(p.id);
   },
 
   resetPersonaForm() {
     document.getElementById('personaFormId').value = '';
     document.getElementById('personaFormName').value = '';
     document.getElementById('personaFormPrompt').value = '';
-    document.getElementById('personaFormAvatarPreview').src = DEFAULT_AVATAR;
+    document.getElementById('personaFormAvatarPreview').src = getDefaultAvatar('new_persona');
   },
 
   handlePersonaAvatarSelect(e) {
-    const file = e.target.files[0]; if (!file) return;
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
     const reader = new FileReader();
     reader.onload = (evt) => { document.getElementById('personaFormAvatarPreview').src = evt.target.result; };
     reader.readAsDataURL(file);
@@ -734,12 +995,21 @@ const UI = {
     const avatar = document.getElementById('personaFormAvatarPreview').src;
     if (!name || !promptText) return alert('Заполни имя и промпт.');
     const idx = State.personas.findIndex(p => p.id === id);
-    const obj = { id, name, prompt: promptText, avatar: avatar.startsWith('data:') ? avatar : '' };
+    const prevAvatar = idx >= 0 ? State.personas[idx].avatar : '';
+    const obj = {
+      id,
+      name,
+      prompt: promptText,
+      avatar: avatar.startsWith('data:') ? avatar : (avatar === getDefaultAvatar(id) ? prevAvatar : '')
+    };
     if (idx >= 0) State.personas[idx] = obj; else State.personas.push(obj);
     State.savePersonas();
     if (id === State.currentPersonaId) {
       State.systemPrompt = promptText;
       localStorage.setItem('system_prompt', promptText);
+      if (State.provider !== 'gemini' && State.history[0]?.role === 'system') {
+        State.history[0].content = State.getFullSystemPrompt();
+      }
       HistoryModule.save();
       this.updatePersonaHeader();
     }
@@ -856,13 +1126,16 @@ const UI = {
     HistoryModule.init();
     document.getElementById('setup').style.display = 'none';
     document.getElementById('chat').style.display = 'flex';
+    this.updatePersonaHeader();
     this.setEmotion('В сети');
-    this.addMessageRow('bot', `Привет, ${userName}! Я Amity, твоя личная цифровая подруга. Мне очень приятно познакомиться с тобой. Я уже немного узнала о твоих интересах, и мне кажется, нам будет интересно общаться вместе. Как твой день? 😊`);
+    const botName = State.getBotName();
+    this.addMessageRow('bot', `Привет, ${userName}! На связи **${botName}**. Всё готово — о чём поговорим?`);
   },
 
   resetKey() {
-    sessionStorage.clear();
-    localStorage.clear();
+    if (!confirm('Вернуться на экран выбора API и сменить ключ? Персоны, память и переписки сохранятся.')) return;
+    sessionStorage.removeItem('api_key');
+    localStorage.removeItem('api_provider');
     location.reload();
   },
 
@@ -872,7 +1145,7 @@ const UI = {
     HistoryModule.init();
     HistoryModule.save();
     this.setEmotion('В сети');
-    this.addMessageRow('bot', 'Чат очищен. Начнем сначала? ✨');
+    this.addMessageRow('bot', 'Чат очищен. Начнём с чистого листа? ✨');
     this.closeSettingsModal();
   },
 
@@ -881,7 +1154,7 @@ const UI = {
     box.innerHTML = '';
     State.history.forEach((item, idx) => {
       if (item.role === 'system') return;
-      let role = (item.role === 'assistant' || item.role === 'model') ? 'bot' : 'user';
+      const role = (item.role === 'assistant' || item.role === 'model') ? 'bot' : 'user';
       this.addMessageRow(role, HistoryModule.extractText(item), '', item.img, idx);
     });
     box.scrollTop = box.scrollHeight;
@@ -961,7 +1234,9 @@ const UI = {
     });
     if (historyIdx !== null) row.dataset.historyIdx = historyIdx;
     const container = row.querySelector('.msg-container');
-    container.appendChild(this._buildMessageActions('bot', text));
+    if (!container.querySelector('.msg-actions')) {
+      container.appendChild(this._buildMessageActions('bot', text));
+    }
   },
 
   stopGeneration() { APIModule.abortCurrentRequest(); },
@@ -1020,12 +1295,13 @@ const UI = {
       box.appendChild(empty);
       return;
     }
+    const botName = State.getBotName();
     results.forEach(r => {
       const item = document.createElement('div');
       item.className = 'search-result-item';
       const roleSpan = document.createElement('span');
       roleSpan.className = 'search-result-role';
-      roleSpan.textContent = ((r.role === 'assistant' || r.role === 'model') ? 'Amity' : 'Ты') + ': ';
+      roleSpan.textContent = ((r.role === 'assistant' || r.role === 'model') ? botName : 'Ты') + ': ';
       item.appendChild(roleSpan);
       item.appendChild(document.createTextNode(r.snippet));
       item.onclick = () => this.jumpToMessage(r.idx);
@@ -1054,8 +1330,8 @@ const UI = {
       State.history.push({ role: 'user', content: text });
       State.history.push({ role: 'assistant', content: botMarkdown });
       HistoryModule.save();
-      this.addMessageRow('user', text);
-      this.addMessageRow('bot', botMarkdown);
+      this.addMessageRow('user', text, '', null, State.history.length - 2);
+      this.addMessageRow('bot', botMarkdown, '', null, State.history.length - 1);
       return;
     }
 
@@ -1067,7 +1343,7 @@ const UI = {
       this.clearAttachedDoc();
     }
 
-    State.history.push({ role: 'user', content: finalText, img: imgData });
+    State.history.push({ role: 'user', content: finalText, displayText: text, img: imgData });
     HistoryModule.save();
     input.value = ''; this.autoResizeInput();
     this.addMessageRow('user', text, '', imgData, State.history.length - 1);
@@ -1076,7 +1352,9 @@ const UI = {
 
   pickAvatar(role) { this.targetRoleForAvatar = role; document.getElementById('filePicker').click(); },
   handleAvatarSelect(e) {
-    const file = e.target.files[0]; if (!file) return;
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
     const reader = new FileReader();
     reader.onerror = () => alert('Не удалось прочитать файл.');
     reader.onload = (evt) => {
@@ -1167,7 +1445,9 @@ const UI = {
 
   pickInputImage() { document.getElementById('imageInputPicker').click(); },
   handleInputImageSelect(e) {
-    const file = e.target.files[0]; if (!file) return;
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
     const reader = new FileReader();
     reader.onload = (evt) => {
       State.attachedImageBase64 = evt.target.result;
@@ -1180,7 +1460,9 @@ const UI = {
 
   pickInputDoc() { document.getElementById('docInputPicker').click(); },
   handleInputDocSelect(e) {
-    const file = e.target.files[0]; if (!file) return;
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
     const reader = new FileReader();
     reader.onload = (evt) => {
       State.attachedDocText = evt.target.result;
@@ -1194,7 +1476,9 @@ const UI = {
 
   triggerImportJSON() { document.getElementById('importJsonPicker').click(); },
   handleImportJSON(e) {
-    const file = e.target.files[0]; if (!file) return;
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
@@ -1212,15 +1496,22 @@ const UI = {
     document.getElementById('tempValue').textContent = State.temperature;
     document.getElementById('systemPromptInput').value = State.systemPrompt;
     document.getElementById('longTermMemoryInput').value = State.longTermMemory;
-    
+
     const isOllama = State.provider === 'ollama';
     const settingsOllamaSection = document.getElementById('settingsOllamaSection');
     if (settingsOllamaSection) {
       settingsOllamaSection.style.display = isOllama ? 'flex' : 'none';
-      if (isOllama) {
-        this.refreshOllamaModelsList();
-      }
+      if (isOllama) this.refreshOllamaModelsList();
     }
+
+    const isGemini = State.provider === 'gemini';
+    const settingsGeminiSection = document.getElementById('settingsGeminiSection');
+    if (settingsGeminiSection) {
+      settingsGeminiSection.style.display = isGemini ? 'flex' : 'none';
+      const geminiSel = document.getElementById('settingsGeminiSelect');
+      if (geminiSel) geminiSel.value = State.geminiModel;
+    }
+
     document.getElementById('settingsModal').style.display = 'flex';
   },
   closeSettingsModal() { document.getElementById('settingsModal').style.display = 'none'; },
@@ -1230,7 +1521,7 @@ const UI = {
     const p = document.getElementById('providerSelect').value;
     const isOllama = p === 'ollama';
     document.getElementById('keySection').style.display = isOllama ? 'none' : 'block';
-    
+
     const ollamaSetupSection = document.getElementById('ollamaSetupSection');
     if (ollamaSetupSection) {
       ollamaSetupSection.style.display = isOllama ? 'block' : 'none';
@@ -1248,12 +1539,30 @@ const SettingsModule = {
     State.longTermMemory = document.getElementById('longTermMemoryInput').value;
     State.selectedVoiceURI = document.getElementById('voiceSelect').value;
 
+    const currentPersona = State.getCurrentPersona();
+    if (currentPersona) {
+      currentPersona.prompt = State.systemPrompt;
+      State.savePersonas();
+    }
+
     if (State.provider === 'ollama') {
       const settingsSelect = document.getElementById('settingsOllamaSelect');
       if (settingsSelect && settingsSelect.value) {
         State.ollamaModelName = settingsSelect.value;
         localStorage.setItem('ollama_model', State.ollamaModelName);
       }
+    }
+
+    if (State.provider === 'gemini') {
+      const geminiSelect = document.getElementById('settingsGeminiSelect');
+      if (geminiSelect && geminiSelect.value) {
+        State.geminiModel = geminiSelect.value;
+        localStorage.setItem('gemini_model', State.geminiModel);
+      }
+    }
+
+    if (State.provider !== 'gemini' && State.history.length > 0 && State.history[0].role === 'system') {
+      State.history[0].content = State.getFullSystemPrompt();
     }
 
     localStorage.setItem('temperature', State.temperature);
@@ -1269,3 +1578,4 @@ window.onload = () => {
   SpeechModule.init();
   UI.init();
 };
+```
